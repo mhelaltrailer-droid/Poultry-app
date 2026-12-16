@@ -8,6 +8,7 @@ import '../auth/auth_controller.dart';
 import '../auth/customer_profile.dart';
 import '../auth/customer_profile_local_service.dart';
 import '../cart/cart_controller.dart';
+import '../cart/cart_model.dart';
 import '../orders/orders_page.dart';
 import 'shop_repository.dart';
 
@@ -19,7 +20,6 @@ class CheckoutPage extends StatefulWidget {
 }
 
 class _CheckoutPageState extends State<CheckoutPage> {
-  static const double _deliveryFee = 30;
   final _notes = TextEditingController();
   final _profileService = CustomerProfileLocalService();
   bool _busy = false;
@@ -30,12 +30,78 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String? _selectedSlotId;
   String? _selectedPhoneId;
   String? _selectedAddressId;
+  OrderQuote? _quote;
+  bool _quoteLoading = false;
+  String? _quoteError;
+  int _quoteGen = 0;
+  CartController? _cart;
 
   @override
   void initState() {
     super.initState();
     _loadProfile();
     _loadDeliverySlots();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final cart = context.read<CartController>();
+    if (!identical(_cart, cart)) {
+      _cart?.removeListener(_onCartChanged);
+      _cart = cart;
+      _cart!.addListener(_onCartChanged);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadQuote();
+      });
+    }
+  }
+
+  void _onCartChanged() {
+    _loadQuote();
+  }
+
+  Future<void> _loadQuote() async {
+    final gen = ++_quoteGen;
+    final cart = _cart;
+    if (cart == null || cart.lines.isEmpty) {
+      if (!mounted || gen != _quoteGen) return;
+      setState(() {
+        _quote = null;
+        _quoteLoading = false;
+        _quoteError = null;
+      });
+      return;
+    }
+    setState(() {
+      _quoteLoading = true;
+      _quoteError = null;
+    });
+    try {
+      final quote = await context.read<ShopRepository>().quoteOrder(
+            items: cart.lines
+                .map(
+                  (line) => {
+                    'productId': line.productId,
+                    'quantity': line.quantity,
+                  },
+                )
+                .toList(),
+            locale: Localizations.localeOf(context).languageCode,
+          );
+      if (!mounted || gen != _quoteGen) return;
+      setState(() => _quote = quote);
+    } catch (e) {
+      if (!mounted || gen != _quoteGen) return;
+      setState(() {
+        _quote = null;
+        _quoteError = e.toString();
+      });
+    } finally {
+      if (mounted && gen == _quoteGen) {
+        setState(() => _quoteLoading = false);
+      }
+    }
   }
 
   Future<void> _loadDeliverySlots() async {
@@ -143,8 +209,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   @override
   void dispose() {
+    _cart?.removeListener(_onCartChanged);
     _notes.dispose();
     super.dispose();
+  }
+
+  double _lineUnitPrice(CartLine line) {
+    final quoted = _quote?.items.where((item) => item.productId == line.productId);
+    if (quoted != null && quoted.isNotEmpty) return quoted.first.price;
+    return line.price;
   }
 
   SavedPhone? _selectedPhone(CustomerProfile profile) {
@@ -220,8 +293,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ? await repo.placeOrder(
               items: items,
               deliveryAddress: deliveryAddress,
-              deliveryFee: _deliveryFee,
               notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
+              locale: localeCode,
               deliverySlotId: _selectedSlotId,
             )
           : await repo.placeGuestOrder(
@@ -229,7 +302,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
               guestName: profile.name,
               guestPhone: phone.number,
               deliveryAddress: deliveryAddress,
-              deliveryFee: _deliveryFee,
               notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
               locale: localeCode,
               deliverySlotId: _selectedSlotId,
@@ -244,8 +316,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
             title: Text(loc.orderPlacedTitle),
             content: Text(
               localeCode.startsWith('ar')
-                  ? 'تم الطلب بنجاح\nرقم الطلب: ${order.orderNumber}'
-                  : 'Order placed successfully.\nOrder number: ${order.orderNumber}',
+                  ? 'تم الطلب بنجاح\nرقم الطلب: ${order.orderNumber}\nالإجمالي: ${order.total.toStringAsFixed(2)}\nالدفع عند الاستلام'
+                  : 'Order placed successfully.\nOrder number: ${order.orderNumber}\nTotal: ${order.total.toStringAsFixed(2)}\nCash on delivery',
             ),
             actions: [
               TextButton(
@@ -273,9 +345,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final l10n = context.l10n;
     final canPop = Navigator.of(context).canPop();
     final profile = _profile;
-    final subtotal = cart.subtotal;
-    final total = subtotal + _deliveryFee;
     final hasAvailableSlots = _slots.any((s) => !s.isFull);
+    final quotedTotal = _quote?.total;
 
     return Scaffold(
       appBar: AppBar(
@@ -361,7 +432,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 borderRadius: BorderRadius.circular(12),
                 child: ListTile(
                   title: Text(line.name),
-                  subtitle: Text('${line.price.toStringAsFixed(2)} × ${line.quantity}'),
+                  subtitle: Text(
+                    '${_lineUnitPrice(line).toStringAsFixed(2)} × ${line.quantity}',
+                  ),
                   leading: IconButton(
                     icon: const Icon(Icons.delete_outline),
                     onPressed: _busy
@@ -451,15 +524,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     },
             ),
           SizedBox(height: AppSpacing.md),
+          if (_quoteLoading) const LinearProgressIndicator(),
           Text(
-            'Delivery fees: ${_deliveryFee.toStringAsFixed(2)}',
+            'Delivery fees: ${_quote == null ? '—' : _quote!.deliveryFee.toStringAsFixed(2)}',
             style: GoogleFonts.montserrat(fontWeight: FontWeight.w600),
           ),
+          if ((_quote?.discountAmount ?? 0) > 0) ...[
+            SizedBox(height: AppSpacing.xs),
+            Text(
+              'Discount: ${_quote!.discountAmount.toStringAsFixed(2)}',
+              style: GoogleFonts.montserrat(fontWeight: FontWeight.w600),
+            ),
+          ],
           SizedBox(height: AppSpacing.xs),
           Text(
-            l10n.totalAmount(total.toStringAsFixed(2)),
+            l10n.totalAmount(
+              quotedTotal == null ? '—' : quotedTotal.toStringAsFixed(2),
+            ),
             style: GoogleFonts.montserrat(fontWeight: FontWeight.w600),
           ),
+          if (_quoteError != null) ...[
+            SizedBox(height: AppSpacing.xs),
+            Text(_quoteError!, style: const TextStyle(color: Colors.red)),
+          ],
           if (_error != null) ...[
             SizedBox(height: AppSpacing.xs),
             Text(_error!, style: const TextStyle(color: Colors.red)),
@@ -470,6 +557,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     profile == null ||
                     cart.lines.isEmpty ||
                     _slotsLoading ||
+                    _quoteLoading ||
+                    _quote == null ||
                     !hasAvailableSlots ||
                     _selectedSlotId == null
                 ? null

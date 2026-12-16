@@ -50,6 +50,8 @@ class Order {
     this.deliverySlotLabel,
     this.deliverySlotId,
     this.cancellationReason,
+    this.paymentMethod,
+    this.paymentStatus,
   });
 
   final String id;
@@ -66,6 +68,8 @@ class Order {
   final String? deliverySlotLabel;
   final String? deliverySlotId;
   final String? cancellationReason;
+  final String? paymentMethod;
+  final String? paymentStatus;
 
   factory Order.fromJson(Map<String, dynamic> j) {
     final itemsRaw = j['items'] as List<dynamic>? ?? [];
@@ -90,6 +94,8 @@ class Order {
           ? (j['deliverySlot']['id'] as String?)
           : null,
       cancellationReason: j['cancellationReason'] as String?,
+      paymentMethod: j['paymentMethod'] as String?,
+      paymentStatus: j['paymentStatus'] as String?,
     );
   }
 

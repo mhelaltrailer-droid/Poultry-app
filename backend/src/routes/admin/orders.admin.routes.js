@@ -3,10 +3,11 @@ import { body, validationResult } from 'express-validator';
 import { Order } from '../../models/Order.js';
 import { User } from '../../models/User.js';
 import { sendPushToUser } from '../../services/notification.service.js';
+import { ORDER_STATUSES, transitionOrderStatus } from '../../services/orderLifecycle.js';
 
 const router = Router();
 
-const STATUSES = ['pending', 'confirmed', 'preparing', 'on_the_way', 'delivered', 'cancelled'];
+const STATUSES = ORDER_STATUSES;
 
 router.get('/', async (req, res, next) => {
   try {
@@ -46,19 +47,12 @@ router.patch(
         return res.status(400).json({ message: errors.array()[0].msg });
       }
       const nextStatus = req.body.status;
-      const cancellationReason = String(req.body.cancellationReason ?? '').trim();
-      if (nextStatus === 'cancelled' && cancellationReason.isEmpty) {
-        return res.status(400).json({ message: 'Cancellation reason is required' });
-      }
-      const order = await Order.findByIdAndUpdate(
-        req.params.id,
-        {
-          status: nextStatus,
-          cancellationReason: nextStatus === 'cancelled' ? cancellationReason : '',
-        },
-        { new: true }
-      );
-      if (!order) return res.status(404).json({ message: 'Not found' });
+      const cancellationReason = req.body.cancellationReason;
+      const order = await transitionOrderStatus({
+        orderId: req.params.id,
+        nextStatus,
+        cancellationReason,
+      });
 
       const user = await User.findById(order.customerId);
       const labels = {

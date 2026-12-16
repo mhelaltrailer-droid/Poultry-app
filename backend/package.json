@@ -10,7 +10,15 @@
     "seed:admin": "node src/scripts/seedAdmin.js",
     "seed:demo": "node src/scripts/seedDemoUsers.js",
     "seed:catalog": "node src/scripts/seedDemoCatalog.js",
-    "seed:districts": "node src/scripts/seedDistricts.js"
+    "seed:districts": "node src/scripts/seedDistricts.js",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
+    "check": "node --check src/server.js"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "transform": {},
+    "testMatch": ["**/test/**/*.test.js"],
+    "testTimeout": 120000
   },
   "engines": {
     "node": ">=18"
@@ -27,5 +35,10 @@
     "mongoose": "^8.8.3",
     "multer": "^1.4.5-lts.1",
     "streamifier": "^0.1.1"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "mongodb-memory-server": "^10.2.3",
+    "supertest": "^7.1.1"
   }
 }

@@ -30,11 +30,20 @@ export async function validateAndComputeDiscount(code, subtotal) {
   return { discount: Math.round(discount * 100) / 100, promotion: promo };
 }
 
-export async function incrementPromoUsage(promotionId, session = null) {
-  if (!promotionId) return;
-  await Promotion.updateOne(
-    { _id: promotionId },
+/**
+ * Increments usage only while the promo is still under its limit.
+ * Returns false when a concurrent order already consumed the last use.
+ */
+export async function incrementPromoUsage(promotion, session = null) {
+  if (!promotion?._id) return false;
+  const filter = { _id: promotion._id, isActive: true };
+  if (promotion.usageLimit != null) {
+    filter.usageCount = { $lt: promotion.usageLimit };
+  }
+  const updated = await Promotion.findOneAndUpdate(
+    filter,
     { $inc: { usageCount: 1 } },
-    session ? { session } : {}
+    { new: true, ...(session ? { session } : {}) }
   );
+  return Boolean(updated);
 }

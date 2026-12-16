@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import axios from 'axios'
 import { api } from '../api/client'
 import u from '../ui/page.module.css'
 
@@ -10,12 +11,15 @@ type Order = {
   status: string
   total: number
   assignedDelivery?: string
-  customerId?: PopulatedUser
+  customerId?: PopulatedUser | null
+  guestName?: string
+  guestPhone?: string
   createdAt: string
 }
 
 const STATUSES = [
   'pending',
+  'confirmed',
   'preparing',
   'on_the_way',
   'delivered',
@@ -24,10 +28,31 @@ const STATUSES = [
 
 const labels: Record<string, string> = {
   pending: 'Pending',
+  confirmed: 'Confirmed',
   preparing: 'Preparing',
   on_the_way: 'On the way',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+}
+
+const NEXT: Record<string, string[]> = {
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['preparing', 'cancelled'],
+  preparing: ['on_the_way', 'cancelled'],
+  on_the_way: ['delivered', 'cancelled'],
+  delivered: [],
+  cancelled: [],
+}
+
+function optionsFor(current: string) {
+  return [current, ...(NEXT[current] ?? []).filter((status) => status !== current)]
+}
+
+function customerLabel(order: Order) {
+  if (order.customerId && typeof order.customerId === 'object') {
+    return order.customerId.phone || order.customerId.name || '—'
+  }
+  return order.guestName || order.guestPhone || 'Guest'
 }
 
 export default function OrdersPage() {
@@ -49,11 +74,32 @@ export default function OrdersPage() {
 
   async function updateStatus(id: string, status: string) {
     setErr('')
+    let cancellationReason: string | undefined
+    if (status === 'cancelled') {
+      const reason = window.prompt('Cancellation reason (required)')
+      if (reason == null) return
+      if (!reason.trim()) {
+        setErr('Cancellation reason is required')
+        return
+      }
+      cancellationReason = reason.trim()
+    }
     try {
-      await api.patch(`/api/admin/orders/${id}/status`, { status })
+      await api.patch(`/api/admin/orders/${id}/status`, {
+        status,
+        ...(cancellationReason ? { cancellationReason } : {}),
+      })
       await load()
-    } catch {
-      setErr('Status update failed')
+    } catch (error) {
+      const message =
+        axios.isAxiosError(error) &&
+        error.response?.data &&
+        typeof error.response.data === 'object' &&
+        'message' in error.response.data &&
+        typeof error.response.data.message === 'string'
+          ? error.response.data.message
+          : 'Status update failed'
+      setErr(message)
     }
   }
 
@@ -136,20 +182,18 @@ export default function OrdersPage() {
               {list.map((o) => (
                 <tr key={o._id}>
                   <td>{o.orderNumber}</td>
-                  <td>
-                    {typeof o.customerId === 'object' && o.customerId
-                      ? o.customerId.phone || o.customerId.name || '—'
-                      : '—'}
-                  </td>
+                  <td>{customerLabel(o)}</td>
                   <td>{o.total.toFixed(2)}</td>
                   <td>
                     <select
                       value={o.status}
-                      onChange={(e) => updateStatus(o._id, e.target.value)}
+                      onChange={(e) => {
+                        if (e.target.value !== o.status) updateStatus(o._id, e.target.value)
+                      }}
                     >
-                      {STATUSES.map((s) => (
+                      {optionsFor(o.status).map((s) => (
                         <option key={s} value={s}>
-                          {labels[s]}
+                          {labels[s] ?? s}
                         </option>
                       ))}
                     </select>
