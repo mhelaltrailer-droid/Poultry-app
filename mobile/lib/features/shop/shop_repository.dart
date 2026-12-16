@@ -101,12 +101,28 @@ class ShopRepository {
     return lines;
   }
 
+  Future<OrderQuote> quoteOrder({
+    required List<Map<String, dynamic>> items,
+    String? promoCode,
+    String locale = 'en',
+  }) async {
+    final data = await _api.post(
+      '/api/orders/quote',
+      {
+        'items': items,
+        if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
+        'locale': locale.startsWith('ar') ? 'ar' : 'en',
+      },
+    ) as Map<String, dynamic>;
+    return OrderQuote.fromJson(data);
+  }
+
   Future<Order> placeOrder({
     required List<Map<String, dynamic>> items,
     required Map<String, dynamic> deliveryAddress,
-    double deliveryFee = 0,
     String? promoCode,
     String? notes,
+    String locale = 'en',
     String? deliverySlotId,
   }) async {
     final data = await _api.post(
@@ -114,9 +130,10 @@ class ShopRepository {
       {
         'items': items,
         'deliveryAddress': deliveryAddress,
-        'deliveryFee': deliveryFee,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
         if (notes != null && notes.isNotEmpty) 'notes': notes,
+        'locale': locale.startsWith('ar') ? 'ar' : 'en',
+        'paymentMethod': 'cash_on_delivery',
         if (deliverySlotId != null && deliverySlotId.isNotEmpty)
           'deliverySlotId': deliverySlotId,
       },
@@ -131,7 +148,6 @@ class ShopRepository {
     required Map<String, dynamic> deliveryAddress,
     required String guestName,
     required String guestPhone,
-    double deliveryFee = 0,
     String? promoCode,
     String? notes,
     String locale = 'en',
@@ -144,10 +160,10 @@ class ShopRepository {
         'deliveryAddress': deliveryAddress,
         'guestName': guestName.trim(),
         'guestPhone': guestPhone.replaceAll(RegExp(r'\s'), ''),
-        'deliveryFee': deliveryFee,
         if (promoCode != null && promoCode.isNotEmpty) 'promoCode': promoCode,
         if (notes != null && notes.isNotEmpty) 'notes': notes,
         'locale': locale.startsWith('ar') ? 'ar' : 'en',
+        'paymentMethod': 'cash_on_delivery',
         if (deliverySlotId != null && deliverySlotId.isNotEmpty)
           'deliverySlotId': deliverySlotId,
       },
@@ -343,6 +359,55 @@ class ShopRepository {
       ),
     ];
   }
+}
+
+class QuoteLine {
+  QuoteLine({required this.productId, required this.price, required this.quantity});
+
+  factory QuoteLine.fromJson(Map<String, dynamic> json) {
+    return QuoteLine(
+      productId: json['productId']?.toString() ?? '',
+      price: (json['price'] as num?)?.toDouble() ?? 0,
+      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  final String productId;
+  final double price;
+  final int quantity;
+}
+
+class OrderQuote {
+  OrderQuote({
+    required this.items,
+    required this.subtotal,
+    required this.deliveryFee,
+    required this.discountAmount,
+    required this.total,
+    required this.paymentMethod,
+  });
+
+  factory OrderQuote.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'] as List<dynamic>? ?? const [];
+    return OrderQuote(
+      items: rawItems
+          .whereType<Map>()
+          .map((item) => QuoteLine.fromJson(Map<String, dynamic>.from(item)))
+          .toList(),
+      subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
+      deliveryFee: (json['deliveryFee'] as num?)?.toDouble() ?? 0,
+      discountAmount: (json['discountAmount'] as num?)?.toDouble() ?? 0,
+      total: (json['total'] as num?)?.toDouble() ?? 0,
+      paymentMethod: json['paymentMethod']?.toString() ?? 'cash_on_delivery',
+    );
+  }
+
+  final List<QuoteLine> items;
+  final double subtotal;
+  final double deliveryFee;
+  final double discountAmount;
+  final double total;
+  final String paymentMethod;
 }
 
 class DeliverySlot {

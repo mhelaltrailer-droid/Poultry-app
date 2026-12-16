@@ -162,10 +162,15 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     }
   }
 
+  static const _forward = <String, List<String>>{
+    'pending': ['confirmed', 'cancelled'],
+    'confirmed': ['preparing', 'cancelled'],
+    'preparing': ['on_the_way', 'cancelled'],
+    'on_the_way': ['delivered', 'cancelled'],
+  };
+
   List<String> _allowedStatusesFor(String current) {
-    final idx = _statuses.indexOf(current);
-    if (idx < 0) return List<String>.from(_statuses);
-    return _statuses.sublist(idx);
+    return <String>[current, ...(_forward[current] ?? const <String>[])];
   }
 
   Future<void> _openDetails(Order order) async {
@@ -698,7 +703,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
                                   if (!allowed.contains(v)) {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       const SnackBar(
-                                        content: Text('Cannot move back to a previous status'),
+                                        content: Text('This status change is not allowed'),
                                       ),
                                     );
                                     return;

@@ -27,22 +27,38 @@ app.use((req, res, next) => {
   next();
 });
 
-const allowedOrigins = (process.env.CORS_ORIGIN ?? '')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+function configuredOrigins() {
+  return (process.env.CORS_ORIGIN ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function isLocalDevOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    const local = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+    return (url.protocol === 'http:' || url.protocol === 'https:') && local;
+  } catch {
+    return false;
+  }
+}
 
 app.use(
   cors({
     origin(origin, callback) {
       if (!origin) return callback(null, true);
-      if (allowedOrigins.length === 0) {
-        return callback(null, true);
-      }
-      if (allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      callback(null, false);
+      const allowed = configuredOrigins();
+      if (allowed.includes(origin)) return callback(null, true);
+      // Empty CORS_ORIGIN used to reflect every site. In development it now
+      // allows localhost only (Flutter web, Vite). Production must set the list.
+      const devDefault =
+        allowed.length === 0 &&
+        process.env.NODE_ENV !== 'production' &&
+        process.env.NODE_ENV !== 'test';
+      if (devDefault && isLocalDevOrigin(origin)) return callback(null, true);
+      return callback(null, false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
